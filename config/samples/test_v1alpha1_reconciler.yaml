@@ -1,0 +1,9 @@
+apiVersion: test.example.com/v1alpha1
+kind: Reconciler
+metadata:
+  labels:
+    app.kubernetes.io/name: reconciler-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: reconciler-sample
+spec:
+  # TODO(user): Add fields here
