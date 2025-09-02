@@ -96,6 +96,10 @@ func (r *ReconcilerReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	// Patch the deployment here!
+	desiredDeployment, err = r.getReconcilerDeploymentPatch(reconciler)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	desiredDeployment.APIVersion = "apps/v1"
 	desiredDeployment.Kind = "Deployment"
 	logger.Info("patching deployment", "deployment", desiredDeployment)
@@ -112,6 +116,28 @@ func (r *ReconcilerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&testv1alpha1.Reconciler{}).
 		Named("reconciler").
 		Complete(r)
+}
+
+// deploymentForMemcached returns a Memcached Deployment object
+func (r *ReconcilerReconciler) getReconcilerDeploymentPatch(
+	reconciler *v1alpha1.Reconciler) (*appsv1.Deployment, error) {
+	ls := map[string]string{
+		"app": "reconciler-deployment",
+	}
+
+	dep := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      reconciler.Spec.Name,
+			Namespace: reconciler.Spec.Namespace,
+		},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &reconciler.Spec.Replicas,
+			Selector: &metav1.LabelSelector{
+				MatchLabels: ls,
+			},
+		},
+	}
+	return dep, nil
 }
 
 // deploymentForMemcached returns a Memcached Deployment object
