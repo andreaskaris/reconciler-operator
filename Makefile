@@ -136,8 +136,12 @@ create-kind-cluster: ## Set up a Kind cluster for e2e tests if it does not exist
 kind-load-img:
 	kind load docker-image --name $(KIND_CLUSTER) $(IMG)
 
+.PHONY: sleep
+sleep:
+	sleep 2
+
 .PHONY: run-on-kind
-run-on-kind:  create-kind-cluster manifests generate fmt vet docker-build kind-load-img deploy ## Start the kind cluster and install all resources
+run-on-kind:  create-kind-cluster manifests generate fmt vet docker-build kind-load-img deploy sleep samples ## Start the kind cluster and install all resources
 
 .PHONY: test-e2e
 test-e2e: run-on-kind ## Run the e2e tests. Expected an isolated environment using Kind.
@@ -168,7 +172,7 @@ build: manifests generate fmt vet ## Build manager binary.
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
-	kubectl scale 
+	kubectl scale deployment -n reconciler-operator-system reconciler-operator-controller-manager --replicas=0 || true
 	go run ./cmd/main.go
 
 logs: 
@@ -230,6 +234,10 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 .PHONY: undeploy
 undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
 	$(KUSTOMIZE) build config/default | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
+
+.PHONY: samples
+samples: manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
+	$(KUSTOMIZE) build config/samples | $(KUBECTL) apply -f -
 
 ##@ Dependencies
 

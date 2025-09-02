@@ -28,8 +28,17 @@ type ReconcilerSpec struct {
 	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
 	// Important: Run "make" to regenerate code after modifying this file
 
-	// Replicas holds the number of replicas for the deployment.
-	Replicas string `json:"replicas,omitempty"`
+	// Replicas holds the number of replicas for the deployment. Default 1.
+	// +kubebuilder:default=1
+	Replicas int32 `json:"replicas,omitempty"`
+
+	// Namespace holds the namespace for the deployment. Default "reconciler".
+	// +kubebuilder:default="reconciler"
+	Namespace string `json:"namespace,omitempty"`
+
+	// Name holds the name for the deployment. Default "reconciler".
+	// +kubebuilder:default="reconciler"
+	Name string `json:"name,omitempty"`
 }
 
 // ReconcilerStatus defines the observed state of Reconciler.
@@ -44,13 +53,15 @@ type ReconcilerStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
+// +kubebuilder:resource:scope=Cluster,shortName=re
 
 // Reconciler is the Schema for the reconcilers API.
 type Reconciler struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	Spec   ReconcilerSpec   `json:"spec,omitempty"`
+	// +kubebuilder:validation:Required
+	Spec   ReconcilerSpec   `json:"spec"`
 	Status ReconcilerStatus `json:"status,omitempty"`
 }
 

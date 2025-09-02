@@ -203,8 +203,10 @@ func main() {
 	}
 
 	if err := (&controller.ReconcilerReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		Recorder: mgr.GetEventRecorderFor("reconciler-controller"),
+		Name:     "reconciler-controller",
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "Reconciler")
 		os.Exit(1)
