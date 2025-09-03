@@ -24,7 +24,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -77,29 +76,6 @@ func (r *ReconcilerReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-
-	logger.Info("deployment is", "deployment", desiredDeployment)
-
-	currentDeployment := &appsv1.Deployment{}
-	namespacedName := types.NamespacedName{Name: desiredDeployment.Name, Namespace: desiredDeployment.Namespace}
-	if err = r.Get(ctx, namespacedName, currentDeployment); err != nil {
-		if apierrors.IsNotFound(err) {
-			logger.Info("creating deployment", "deployment", desiredDeployment)
-			if err := r.Create(ctx, desiredDeployment); err != nil {
-				return ctrl.Result{}, err
-			}
-			return ctrl.Result{}, nil
-		}
-		// Error reading the object - requeue the request.
-		logger.Error(err, "Failed to get deployment")
-		return ctrl.Result{}, err
-	}
-
-	// Patch the deployment here!
-	desiredDeployment, err = r.getReconcilerDeploymentPatch(reconciler)
-	if err != nil {
-		return ctrl.Result{}, err
-	}
 	desiredDeployment.APIVersion = "apps/v1"
 	desiredDeployment.Kind = "Deployment"
 	logger.Info("patching deployment", "deployment", desiredDeployment)
@@ -116,28 +92,6 @@ func (r *ReconcilerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&testv1alpha1.Reconciler{}).
 		Named("reconciler").
 		Complete(r)
-}
-
-// deploymentForMemcached returns a Memcached Deployment object
-func (r *ReconcilerReconciler) getReconcilerDeploymentPatch(
-	reconciler *v1alpha1.Reconciler) (*appsv1.Deployment, error) {
-	ls := map[string]string{
-		"app": "reconciler-deployment",
-	}
-
-	dep := &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      reconciler.Spec.Name,
-			Namespace: reconciler.Spec.Namespace,
-		},
-		Spec: appsv1.DeploymentSpec{
-			Replicas: &reconciler.Spec.Replicas,
-			Selector: &metav1.LabelSelector{
-				MatchLabels: ls,
-			},
-		},
-	}
-	return dep, nil
 }
 
 // deploymentForMemcached returns a Memcached Deployment object
