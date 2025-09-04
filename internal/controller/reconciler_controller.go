@@ -18,10 +18,12 @@ package controller
 
 import (
 	"context"
+	"fmt"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -33,6 +35,18 @@ import (
 
 	"github.com/andreaskaris/reconciler-operator/api/v1alpha1"
 	testv1alpha1 "github.com/andreaskaris/reconciler-operator/api/v1alpha1"
+)
+
+type status int
+
+const (
+	_ status = iota
+	unknown
+	reconciledProgressing
+	reconciledReady
+
+	available   = "Available"
+	progressing = "Progressing"
 )
 
 // ReconcilerReconciler reconciles a Reconciler object
@@ -59,7 +73,6 @@ type ReconcilerReconciler struct {
 func (r *ReconcilerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := logf.FromContext(ctx)
 
-	// TODO(user): your logic here
 	logger.Info("reconciler was called")
 	reconciler := &v1alpha1.Reconciler{}
 	err := r.Get(ctx, req.NamespacedName, reconciler)
@@ -73,13 +86,20 @@ func (r *ReconcilerReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, err
 	}
 
+	// If we haven't added any conditions, yet, set them to unknown.
+	if len(reconciler.Status.Conditions) == 0 {
+		if err := r.setStatusConditions(ctx, reconciler, unknown); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+
+	// Get our desired deployment.
 	desiredDeployment, err := r.getReconcilerDeployment(reconciler)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 
-	logger.Info("deployment is", "deployment", desiredDeployment)
-
+	// Retrieve existing deployment and create it if it does not exist.
 	currentDeployment := &appsv1.Deployment{}
 	namespacedName := types.NamespacedName{Name: desiredDeployment.Name, Namespace: desiredDeployment.Namespace}
 	if err = r.Get(ctx, namespacedName, currentDeployment); err != nil {
@@ -88,37 +108,86 @@ func (r *ReconcilerReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 			if err := r.Create(ctx, desiredDeployment); err != nil {
 				return ctrl.Result{}, err
 			}
-			return ctrl.Result{}, nil
+			return ctrl.Result{}, r.setStatusConditions(ctx, reconciler, reconciledProgressing)
 		}
 		// Error reading the object - requeue the request.
 		logger.Error(err, "Failed to get deployment")
 		return ctrl.Result{}, err
 	}
 
-	// Patch the deployment here!
+	logger.Info("replica counts", "currentDeployment", currentDeployment.Spec.Replicas, "desiredDeployment", desiredDeployment.Spec.Replicas)
+
+	// Check if the current deployment's replica count matches our expectation.
+	if r.equalsDeployments(ctx, currentDeployment, desiredDeployment) {
+		// Nothing to do for us.
+		logger.Info("deployment is already in desired state")
+
+		// But we still must check the status of the deployment.
+		for _, condition := range currentDeployment.Status.Conditions {
+			if condition.Type == available && condition.Status == corev1.ConditionStatus(metav1.ConditionTrue) {
+				return ctrl.Result{}, r.setStatusConditions(ctx, reconciler, reconciledReady)
+			}
+		}
+		return ctrl.Result{}, r.setStatusConditions(ctx, reconciler, reconciledProgressing)
+	}
+
+	// Otherwise, patch the deployment's replica count.
 	desiredDeployment, err = r.getReconcilerDeploymentPatch(reconciler)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	desiredDeployment.APIVersion = "apps/v1"
-	desiredDeployment.Kind = "Deployment"
 	logger.Info("patching deployment", "deployment", desiredDeployment)
 	if err := r.Patch(ctx, desiredDeployment, client.Apply, client.ForceOwnership, client.FieldOwner(r.Name)); err != nil {
 		return ctrl.Result{}, err
 	}
-
-	return ctrl.Result{}, nil
+	return ctrl.Result{}, r.setStatusConditions(ctx, reconciler, reconciledProgressing)
 }
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *ReconcilerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&testv1alpha1.Reconciler{}).
+		Owns(&appsv1.Deployment{}).
 		Named("reconciler").
 		Complete(r)
 }
 
-// deploymentForMemcached returns a Memcached Deployment object
+// setStatusConditions will fetch and thus update the provided reconciler again after its done.
+func (r *ReconcilerReconciler) setStatusConditions(ctx context.Context, reconciler *v1alpha1.Reconciler, status status) error {
+	switch status {
+	case unknown:
+		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionUnknown, Reason: "Startup", Message: "Unknown state"})
+		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: available, Status: metav1.ConditionUnknown, Reason: "Startup", Message: "Unknown state"})
+	case reconciledProgressing:
+		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionTrue, Reason: "ReconcileStarted", Message: "Reconciliation in progress"})
+		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: available, Status: metav1.ConditionFalse, Reason: "ReconcileStarted", Message: "Reconciliation in progress"})
+	case reconciledReady:
+		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionFalse, Reason: "ReconcileComplete", Message: "Reconciliation run completed"})
+		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: available, Status: metav1.ConditionTrue, Reason: "ReconcileComplete", Message: "Reconcile run completed"})
+	default:
+		return fmt.Errorf("invalid status condition, %q", status)
+	}
+	if err := r.Status().Update(ctx, reconciler); err != nil {
+		return err
+	}
+	return r.Get(ctx, types.NamespacedName{Namespace: reconciler.Namespace, Name: reconciler.Name}, reconciler)
+}
+
+func (r *ReconcilerReconciler) equalsDeployments(ctx context.Context, d1, d2 *appsv1.Deployment) bool {
+	logger := logf.FromContext(ctx)
+
+	var r1, r2 int32
+	if d1.Spec.Replicas != nil {
+		r1 = *d1.Spec.Replicas
+	}
+	if d2.Spec.Replicas != nil {
+		r2 = *d2.Spec.Replicas
+	}
+
+	logger.Info("comparing deployments", "want replicas", r1, "have replicas", r2)
+	return r1 == r2
+}
+
 func (r *ReconcilerReconciler) getReconcilerDeploymentPatch(
 	reconciler *v1alpha1.Reconciler) (*appsv1.Deployment, error) {
 	ls := map[string]string{
@@ -137,10 +206,12 @@ func (r *ReconcilerReconciler) getReconcilerDeploymentPatch(
 			},
 		},
 	}
+	dep.APIVersion = "apps/v1"
+	dep.Kind = "Deployment"
+
 	return dep, nil
 }
 
-// deploymentForMemcached returns a Memcached Deployment object
 func (r *ReconcilerReconciler) getReconcilerDeployment(
 	reconciler *v1alpha1.Reconciler) (*appsv1.Deployment, error) {
 
@@ -198,5 +269,8 @@ func (r *ReconcilerReconciler) getReconcilerDeployment(
 	if err := ctrl.SetControllerReference(reconciler, dep, r.Scheme); err != nil {
 		return nil, err
 	}
+	dep.APIVersion = "apps/v1"
+	dep.Kind = "Deployment"
+
 	return dep, nil
 }
