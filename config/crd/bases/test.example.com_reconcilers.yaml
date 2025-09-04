@@ -55,6 +55,7 @@ spec:
                 description: Replicas holds the number of replicas for the deployment.
                   Default 1.
                 format: int32
+                minimum: 0
                 type: integer
             type: object
           status:

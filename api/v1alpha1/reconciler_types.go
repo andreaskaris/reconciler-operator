@@ -29,14 +29,18 @@ type ReconcilerSpec struct {
 	// Important: Run "make" to regenerate code after modifying this file
 
 	// Replicas holds the number of replicas for the deployment. Default 1.
+	// +optional
 	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=0
 	Replicas int32 `json:"replicas,omitempty"`
 
 	// Namespace holds the namespace for the deployment. Default "reconciler".
+	// +optional
 	// +kubebuilder:default="reconciler"
 	Namespace string `json:"namespace,omitempty"`
 
 	// Name holds the name for the deployment. Default "reconciler".
+	// +optional
 	// +kubebuilder:default="reconciler"
 	Name string `json:"name,omitempty"`
 }
@@ -47,6 +51,7 @@ type ReconcilerStatus struct {
 	// Important: Run "make" to regenerate code after modifying this file
 
 	// Conditions store the status conditions of the Reconciler instances
+	// +optional
 	// +operator-sdk:csv:customresourcedefinitions:type=status
 	Conditions []metav1.Condition `json:"conditions,omitempty" patchStrategy:"merge" patchMergeKey:"type" protobuf:"bytes,1,rep,name=conditions"`
 }
