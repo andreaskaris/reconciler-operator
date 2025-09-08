@@ -17,6 +17,7 @@ limitations under the License.
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -26,12 +27,27 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/config"
 
 	"github.com/andreaskaris/reconciler-operator/test/utils"
+
+	"github.com/andreaskaris/reconciler-operator/api/v1alpha1"
+	testv1alpha1 "github.com/andreaskaris/reconciler-operator/api/v1alpha1"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // namespace where the project is deployed in
 const namespace = "reconciler-operator-system"
+const namespaceReconciler = "reconciler"
 
 // serviceAccountName created for the project
 const serviceAccountName = "reconciler-operator-controller-manager"
@@ -42,6 +58,11 @@ const metricsServiceName = "reconciler-operator-controller-manager-metrics-servi
 // metricsRoleBindingName is the name of the RBAC that will be created to allow get the metrics data
 const metricsRoleBindingName = "reconciler-operator-metrics-binding"
 
+const (
+	available   = "Available"
+	progressing = "Progressing"
+)
+
 var _ = Describe("Manager", Ordered, func() {
 	var controllerPodName string
 
@@ -49,8 +70,14 @@ var _ = Describe("Manager", Ordered, func() {
 	// enforce the restricted security policy to the namespace, installing CRDs,
 	// and deploying the controller.
 	BeforeAll(func() {
+		By("deleting manager namespaces")
+		cmd := exec.Command("kubectl", "delete", "ns", namespace)
+		_, _ = utils.Run(cmd)
+		cmd = exec.Command("kubectl", "delete", "ns", namespaceReconciler)
+		_, _ = utils.Run(cmd)
+
 		By("creating manager namespace")
-		cmd := exec.Command("kubectl", "create", "ns", namespace)
+		cmd = exec.Command("kubectl", "create", "ns", namespace)
 		_, err := utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred(), "Failed to create namespace")
 
@@ -86,8 +113,10 @@ var _ = Describe("Manager", Ordered, func() {
 		cmd = exec.Command("make", "uninstall")
 		_, _ = utils.Run(cmd)
 
-		By("removing manager namespace")
+		By("removing manager namespaces")
 		cmd = exec.Command("kubectl", "delete", "ns", namespace)
+		_, _ = utils.Run(cmd)
+		cmd = exec.Command("kubectl", "delete", "ns", namespaceReconciler)
 		_, _ = utils.Run(cmd)
 	})
 
@@ -171,13 +200,18 @@ var _ = Describe("Manager", Ordered, func() {
 		})
 
 		It("should ensure the metrics endpoint is serving metrics", func() {
-			By("creating a ClusterRoleBinding for the service account to allow access to metrics")
-			cmd := exec.Command("kubectl", "create", "clusterrolebinding", metricsRoleBindingName,
-				"--clusterrole=reconciler-operator-metrics-reader",
-				fmt.Sprintf("--serviceaccount=%s:%s", namespace, serviceAccountName),
-			)
+			By("Getting a ClusterRoleBinding for the service account to allow access to metrics")
+			cmd := exec.Command("kubectl", "get", "clusterrolebinding", metricsRoleBindingName)
 			_, err := utils.Run(cmd)
-			Expect(err).NotTo(HaveOccurred(), "Failed to create ClusterRoleBinding")
+			if err != nil {
+				By("creating a ClusterRoleBinding for the service account to allow access to metrics")
+				cmd := exec.Command("kubectl", "create", "clusterrolebinding", metricsRoleBindingName,
+					"--clusterrole=reconciler-operator-metrics-reader",
+					fmt.Sprintf("--serviceaccount=%s:%s", namespace, serviceAccountName),
+				)
+				_, err := utils.Run(cmd)
+				Expect(err).NotTo(HaveOccurred(), "Failed to create ClusterRoleBinding")
+			}
 
 			By("validating that the metrics service is available")
 			cmd = exec.Command("kubectl", "get", "service", metricsServiceName, "-n", namespace)
@@ -295,15 +329,102 @@ var _ = Describe("Manager", Ordered, func() {
 		})
 
 		// +kubebuilder:scaffold:e2e-webhooks-checks
+	})
 
-		// TODO: Customize the e2e test suite with scenarios specific to your project.
-		// Consider applying sample/CR(s) and check their status and/or verifying
-		// the reconciliation by using the metrics, i.e.:
-		// metricsOutput := getMetricsOutput()
-		// Expect(metricsOutput).To(ContainSubstring(
-		//    fmt.Sprintf(`controller_runtime_reconcile_total{controller="%s",result="success"} 1`,
-		//    strings.ToLower(<Kind>),
-		// ))
+	Context("Resource reconciliation", func() {
+		var ctx context.Context
+		var k8sClient client.Client
+
+		BeforeAll(func() {
+			ctx = context.Background()
+
+			scheme := runtime.NewScheme()
+			utilruntime.Must(clientgoscheme.AddToScheme(scheme))
+			utilruntime.Must(testv1alpha1.AddToScheme(scheme))
+			cfg, err := config.GetConfig()
+			Expect(err).NotTo(HaveOccurred())
+
+			k8sClient, err = client.New(cfg, client.Options{Scheme: scheme})
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("should reconcile resources", func() {
+			resourceName := "reconciler-sample"
+
+			typeNamespacedName := types.NamespacedName{
+				Name: resourceName,
+			}
+			desiredReconciler := &testv1alpha1.Reconciler{
+				ObjectMeta: v1.ObjectMeta{
+					Name: resourceName,
+				},
+			}
+
+			By("Retrieving the Reconciler resource")
+			existingReconciler := &v1alpha1.Reconciler{}
+			if err := k8sClient.Get(ctx, typeNamespacedName, existingReconciler); err == nil {
+				err = k8sClient.Delete(ctx, existingReconciler, &client.DeleteOptions{})
+				Expect(err).NotTo(HaveOccurred())
+			} else if !apierrors.IsNotFound(err) {
+				Expect(err).NotTo(HaveOccurred())
+			}
+
+			By("Creating the Reconciler resource")
+			err := k8sClient.Create(ctx, desiredReconciler, &client.CreateOptions{})
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Retrieving the namespace")
+			Eventually(func() error {
+				nsNamespacedName := types.NamespacedName{
+					Name: desiredReconciler.Spec.Namespace,
+				}
+				ns := &corev1.Namespace{}
+				return k8sClient.Get(ctx, nsNamespacedName, ns)
+			}).Should(Succeed())
+
+			By("Retrieving the deployment")
+			Eventually(func() error {
+				depNamespacedName := types.NamespacedName{
+					Name:      desiredReconciler.Spec.Name,
+					Namespace: desiredReconciler.Spec.Namespace,
+				}
+				deployment := &appsv1.Deployment{}
+				if err := k8sClient.Get(ctx, depNamespacedName, deployment); err != nil {
+					return err
+				}
+
+				if deployment.Status.ReadyReplicas != desiredReconciler.Spec.Replicas {
+					return fmt.Errorf("mismatch for deployment %d != %d",
+						deployment.Status.ReadyReplicas,
+						desiredReconciler.Spec.Replicas)
+				}
+
+				return nil
+			}).Should(Succeed())
+
+			By("Checking resource status")
+			Eventually(func() error {
+				depNamespacedName := types.NamespacedName{
+					Name: desiredReconciler.Name,
+				}
+				existingReconciler := &v1alpha1.Reconciler{}
+				if err := k8sClient.Get(ctx, depNamespacedName, existingReconciler); err != nil {
+					return err
+				}
+
+				message := "Reconciliation run completed"
+				reason := "ReconcileComplete"
+				c := metav1.Condition{Type: progressing, Status: metav1.ConditionFalse, Reason: reason, Message: message}
+				if !containsCondition(existingReconciler.Status.Conditions, c) {
+					return fmt.Errorf("waiting for condition progressing, want: %v, got %v", c, existingReconciler.Status.Conditions)
+				}
+				c = metav1.Condition{Type: available, Status: metav1.ConditionTrue, Reason: reason, Message: message}
+				if !containsCondition(existingReconciler.Status.Conditions, c) {
+					return fmt.Errorf("waiting for condition available, want: %v, got: %v", c, existingReconciler.Status.Conditions)
+				}
+				return nil
+			}).Should(Succeed())
+		})
 	})
 })
 
@@ -364,4 +485,17 @@ type tokenRequest struct {
 	Status struct {
 		Token string `json:"token"`
 	} `json:"status"`
+}
+
+func containsCondition(conditions []metav1.Condition, condition metav1.Condition) bool {
+	for _, c := range conditions {
+		if c.Type == condition.Type &&
+			c.Status == condition.Status &&
+			c.Reason == condition.Reason &&
+			c.Message == condition.Message {
+			return true
+		}
+	}
+
+	return false
 }

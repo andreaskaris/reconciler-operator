@@ -70,6 +70,11 @@ CONTAINER_TOOL ?= docker
 SHELL = /usr/bin/env bash -o pipefail
 .SHELLFLAGS = -ec
 
+FOCUS ?= ""
+ifneq ($(FOCUS),"")
+	GINKGO_FOCUS=-ginkgo.focus "$(FOCUS)"
+endif
+
 .PHONY: all
 all: build
 
@@ -154,6 +159,10 @@ run-on-kind:  create-kind-cluster cert-manager manifests generate fmt vet docker
 test-e2e: run-on-kind ## Run the e2e tests. Expected an isolated environment using Kind.
 	KIND_CLUSTER=$(KIND_CLUSTER) go test ./test/e2e/ -v -ginkgo.v
 	$(MAKE) delete-kind-cluster
+
+.PHONY: test-e2e-single
+test-e2e-single: ## Run the e2e tests. Expected an isolated environment using Kind.
+	KIND_CLUSTER=$(KIND_CLUSTER) go test ./test/e2e/ -v -ginkgo.v $(GINKGO_FOCUS)
 
 .PHONY: cleanup-test-e2e
 delete-kind-cluster: ## Tear down the Kind cluster used for e2e tests
