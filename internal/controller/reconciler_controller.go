@@ -62,6 +62,7 @@ type ReconcilerReconciler struct {
 // +kubebuilder:rbac:groups=test.example.com,resources=reconcilers/finalizers,verbs=update
 // +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=core,resources=namespaces,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -96,14 +97,30 @@ func (r *ReconcilerReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	// Get our desired deployment.
-	desiredDeployment, err := r.getReconcilerDeployment(reconciler)
+	desiredNS, desiredDeployment, err := r.getReconcilerDeployment(reconciler)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 
+	// Retrieve existing namespace and create it if it does not exist.
+	currentNS := &corev1.Namespace{}
+	namespacedName := types.NamespacedName{Name: desiredNS.Name}
+	if err = r.Get(ctx, namespacedName, currentNS); err != nil {
+		if apierrors.IsNotFound(err) {
+			logger.Info("creating namespace", "namespace", desiredNS)
+			if err := r.Create(ctx, desiredNS); err != nil {
+				return ctrl.Result{}, err
+			}
+		} else {
+			// Error reading the object - requeue the request.
+			logger.Error(err, "Failed to get deployment")
+			return ctrl.Result{}, err
+		}
+	}
+
 	// Retrieve existing deployment and create it if it does not exist.
 	currentDeployment := &appsv1.Deployment{}
-	namespacedName := types.NamespacedName{Name: desiredDeployment.Name, Namespace: desiredDeployment.Namespace}
+	namespacedName = types.NamespacedName{Name: desiredDeployment.Name, Namespace: desiredDeployment.Namespace}
 	if err = r.Get(ctx, namespacedName, currentDeployment); err != nil {
 		if apierrors.IsNotFound(err) {
 			logger.Info("creating deployment", "deployment", desiredDeployment)
@@ -156,6 +173,16 @@ func (r *ReconcilerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 // setStatusConditions will fetch and thus update the provided reconciler again after its done.
 func (r *ReconcilerReconciler) setStatusConditions(ctx context.Context, reconciler *v1alpha1.Reconciler, status status) error {
+	if r == nil {
+		return fmt.Errorf("object ReconcilerReconciler r is nil")
+	}
+	if reconciler == nil {
+		return fmt.Errorf("object Reconciler reconciler is nil")
+	}
+	if r.Recorder == nil {
+		return fmt.Errorf("object Recorder is nil")
+	}
+
 	switch status {
 	case unknown:
 		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionUnknown, Reason: "Startup", Message: "Unknown state"})
@@ -219,7 +246,7 @@ func (r *ReconcilerReconciler) getReconcilerDeploymentPatch(
 }
 
 func (r *ReconcilerReconciler) getReconcilerDeployment(
-	reconciler *v1alpha1.Reconciler) (*appsv1.Deployment, error) {
+	reconciler *v1alpha1.Reconciler) (*corev1.Namespace, *appsv1.Deployment, error) {
 
 	ls := map[string]string{
 		"app": "reconciler-deployment",
@@ -270,13 +297,19 @@ func (r *ReconcilerReconciler) getReconcilerDeployment(
 		},
 	}
 
+	ns := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: reconciler.Spec.Name,
+		},
+	}
+
 	// Set the ownerRef for the Deployment
 	// More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
 	if err := ctrl.SetControllerReference(reconciler, dep, r.Scheme); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	dep.APIVersion = "apps/v1"
 	dep.Kind = "Deployment"
 
-	return dep, nil
+	return ns, dep, nil
 }

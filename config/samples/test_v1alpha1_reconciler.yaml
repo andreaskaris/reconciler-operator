@@ -1,8 +1,3 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: reconciler
----
 apiVersion: test.example.com/v1alpha1
 kind: Reconciler
 metadata:

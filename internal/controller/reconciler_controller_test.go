@@ -21,8 +21,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -36,6 +39,9 @@ var _ = Describe("Reconciler Controller", func() {
 
 		ctx := context.Background()
 
+		var fakeRecorder record.EventRecorder
+		var reconcilerResource *testv1alpha1.Reconciler
+
 		typeNamespacedName := types.NamespacedName{
 			Name:      resourceName,
 			Namespace: "default", // TODO(user):Modify as needed
@@ -46,15 +52,15 @@ var _ = Describe("Reconciler Controller", func() {
 			By("creating the custom resource for the Kind Reconciler")
 			err := k8sClient.Get(ctx, typeNamespacedName, reconciler)
 			if err != nil && errors.IsNotFound(err) {
-				resource := &testv1alpha1.Reconciler{
+				reconcilerResource = &testv1alpha1.Reconciler{
 					ObjectMeta: metav1.ObjectMeta{
-						Name:      resourceName,
-						Namespace: "default",
+						Name: resourceName,
 					},
-					// TODO(user): Specify other spec details if needed.
 				}
-				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
+				Expect(k8sClient.Create(ctx, reconcilerResource)).To(Succeed())
 			}
+
+			fakeRecorder = record.NewFakeRecorder(100)
 		})
 
 		AfterEach(func() {
@@ -66,19 +72,63 @@ var _ = Describe("Reconciler Controller", func() {
 			By("Cleanup the specific resource instance Reconciler")
 			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
 		})
+
 		It("should successfully reconcile the resource", func() {
 			By("Reconciling the created resource")
 			controllerReconciler := &ReconcilerReconciler{
-				Client: k8sClient,
-				Scheme: k8sClient.Scheme(),
+				Client:   k8sClient,
+				Scheme:   k8sClient.Scheme(),
+				Recorder: fakeRecorder,
 			}
 
 			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
 				NamespacedName: typeNamespacedName,
 			})
 			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
+
+			By("Retrieving the namespace")
+			nsNamespacedName := types.NamespacedName{
+				Name: reconcilerResource.Spec.Namespace,
+			}
+			ns := &corev1.Namespace{}
+			err = k8sClient.Get(ctx, nsNamespacedName, ns)
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Retrieving the deployment")
+			depNamespacedName := types.NamespacedName{
+				Name:      reconcilerResource.Spec.Name,
+				Namespace: reconcilerResource.Spec.Namespace,
+			}
+			deployment := &appsv1.Deployment{}
+			err = k8sClient.Get(ctx, depNamespacedName, deployment)
+			Expect(err).NotTo(HaveOccurred())
+
+			// Get the deployment again.
+			By("Retrieving the Reconciler resource again")
+			err = k8sClient.Get(ctx, typeNamespacedName, reconciler)
+			Expect(err).NotTo(HaveOccurred())
+			message := "Reconciliation in progress"
+			Expect(containsCondition(
+				reconciler.Status.Conditions,
+				metav1.Condition{Type: progressing, Status: metav1.ConditionTrue, Reason: "ReconcileStarted", Message: message},
+			)).To(BeTrue())
+			Expect(containsCondition(
+				reconciler.Status.Conditions,
+				metav1.Condition{Type: available, Status: metav1.ConditionFalse, Reason: "ReconcileStarted", Message: message},
+			)).To(BeTrue())
 		})
 	})
 })
+
+func containsCondition(conditions []metav1.Condition, condition metav1.Condition) bool {
+	for _, c := range conditions {
+		if c.Type == condition.Type &&
+			c.Status == condition.Status &&
+			c.Reason == condition.Reason &&
+			c.Message == condition.Message {
+			return true
+		}
+	}
+
+	return false
+}
