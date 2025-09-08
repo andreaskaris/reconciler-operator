@@ -108,13 +108,14 @@ var _ = Describe("Reconciler Controller", func() {
 			err = k8sClient.Get(ctx, typeNamespacedName, reconciler)
 			Expect(err).NotTo(HaveOccurred())
 			message := "Reconciliation in progress"
+			reason := "ReconcileStarted"
 			Expect(containsCondition(
 				reconciler.Status.Conditions,
-				metav1.Condition{Type: progressing, Status: metav1.ConditionTrue, Reason: "ReconcileStarted", Message: message},
+				metav1.Condition{Type: progressing, Status: metav1.ConditionTrue, Reason: reason, Message: message},
 			)).To(BeTrue())
 			Expect(containsCondition(
 				reconciler.Status.Conditions,
-				metav1.Condition{Type: available, Status: metav1.ConditionFalse, Reason: "ReconcileStarted", Message: message},
+				metav1.Condition{Type: available, Status: metav1.ConditionFalse, Reason: reason, Message: message},
 			)).To(BeTrue())
 		})
 	})
