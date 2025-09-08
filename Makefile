@@ -136,12 +136,19 @@ create-kind-cluster: ## Set up a Kind cluster for e2e tests if it does not exist
 kind-load-img:
 	kind load docker-image --name $(KIND_CLUSTER) $(IMG)
 
-.PHONY: sleep
-sleep:
-	sleep 2
+.PHONY: wait-to-be-ready
+wait-to-be-ready:
+	kubectl rollout status deployment -n reconciler-operator-system reconciler-operator-controller-manager --timeout=90s
+
+.PHONY: cert-manager
+cert-manager:
+	kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.18.2/cert-manager.yaml
+	kubectl rollout status deployment -n cert-manager cert-manager --timeout=90s
+	kubectl rollout status deployment -n cert-manager cert-manager-cainjector --timeout=90s
+	kubectl rollout status deployment -n cert-manager cert-manager-webhook --timeout=90s
 
 .PHONY: run-on-kind
-run-on-kind:  create-kind-cluster manifests generate fmt vet docker-build kind-load-img deploy sleep samples ## Start the kind cluster and install all resources
+run-on-kind:  create-kind-cluster cert-manager manifests generate fmt vet docker-build kind-load-img deploy wait-to-be-ready samples ## Start the kind cluster and install all resources
 
 .PHONY: test-e2e
 test-e2e: run-on-kind ## Run the e2e tests. Expected an isolated environment using Kind.
@@ -173,7 +180,7 @@ build: manifests generate fmt vet ## Build manager binary.
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
 	kubectl scale deployment -n reconciler-operator-system reconciler-operator-controller-manager --replicas=0 || true
-	go run ./cmd/main.go
+	ENABLE_WEBHOOKS=false go run ./cmd/main.go
 
 logs: 
 	kubectl logs -n reconciler-operator-system -l app.kubernetes.io/name=reconciler-operator
