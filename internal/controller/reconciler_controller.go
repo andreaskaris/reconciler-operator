@@ -60,6 +60,7 @@ type ReconcilerReconciler struct {
 // +kubebuilder:rbac:groups=test.example.com,resources=reconcilers,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=test.example.com,resources=reconcilers/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=test.example.com,resources=reconcilers/finalizers,verbs=update
+// +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
@@ -160,11 +161,15 @@ func (r *ReconcilerReconciler) setStatusConditions(ctx context.Context, reconcil
 		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionUnknown, Reason: "Startup", Message: "Unknown state"})
 		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: available, Status: metav1.ConditionUnknown, Reason: "Startup", Message: "Unknown state"})
 	case reconciledProgressing:
-		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionTrue, Reason: "ReconcileStarted", Message: "Reconciliation in progress"})
-		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: available, Status: metav1.ConditionFalse, Reason: "ReconcileStarted", Message: "Reconciliation in progress"})
+		message := "Reconciliation in progress"
+		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionTrue, Reason: "ReconcileStarted", Message: message})
+		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: available, Status: metav1.ConditionFalse, Reason: "ReconcileStarted", Message: message})
+		r.Recorder.Event(reconciler, "Normal", progressing, message)
 	case reconciledReady:
-		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionFalse, Reason: "ReconcileComplete", Message: "Reconciliation run completed"})
-		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: available, Status: metav1.ConditionTrue, Reason: "ReconcileComplete", Message: "Reconcile run completed"})
+		message := "Reconciliation run completed"
+		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionFalse, Reason: "ReconcileComplete", Message: message})
+		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: available, Status: metav1.ConditionTrue, Reason: "ReconcileComplete", Message: message})
+		r.Recorder.Event(reconciler, "Normal", available, message)
 	default:
 		return fmt.Errorf("invalid status condition, %q", status)
 	}

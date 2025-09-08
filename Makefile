@@ -239,6 +239,10 @@ undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.
 samples: manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
 	$(KUSTOMIZE) build config/samples | $(KUBECTL) apply -f -
 
+.PHONY: samples
+undeploy-samples: manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
+	$(KUSTOMIZE) build config/samples | $(KUBECTL) delete -f -
+
 ##@ Dependencies
 
 ## Location to install dependencies to
