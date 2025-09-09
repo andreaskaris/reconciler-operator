@@ -34,7 +34,6 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/andreaskaris/reconciler-operator/api/v1alpha1"
-	testv1alpha1 "github.com/andreaskaris/reconciler-operator/api/v1alpha1"
 )
 
 type status int
@@ -151,10 +150,7 @@ func (r *ReconcilerReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	// Otherwise, patch the deployment's replica count.
-	desiredDeployment, err = r.getReconcilerDeploymentPatch(reconciler)
-	if err != nil {
-		return ctrl.Result{}, err
-	}
+	desiredDeployment = r.getReconcilerDeploymentPatch(reconciler)
 	logger.Info("patching deployment", "deployment", desiredDeployment)
 	if err := r.Patch(ctx, desiredDeployment, client.Apply, client.ForceOwnership, client.FieldOwner(r.Name)); err != nil {
 		return ctrl.Result{}, err
@@ -165,7 +161,7 @@ func (r *ReconcilerReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 // SetupWithManager sets up the controller with the Manager.
 func (r *ReconcilerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&testv1alpha1.Reconciler{}).
+		For(&v1alpha1.Reconciler{}).
 		Owns(&appsv1.Deployment{}).
 		Named("reconciler").
 		Complete(r)
@@ -221,8 +217,7 @@ func (r *ReconcilerReconciler) equalsDeployments(ctx context.Context, d1, d2 *ap
 	return r1 == r2
 }
 
-func (r *ReconcilerReconciler) getReconcilerDeploymentPatch(
-	reconciler *v1alpha1.Reconciler) (*appsv1.Deployment, error) {
+func (r *ReconcilerReconciler) getReconcilerDeploymentPatch(reconciler *v1alpha1.Reconciler) *appsv1.Deployment {
 	ls := map[string]string{
 		"app": "reconciler-deployment",
 	}
@@ -242,7 +237,7 @@ func (r *ReconcilerReconciler) getReconcilerDeploymentPatch(
 	dep.APIVersion = "apps/v1"
 	dep.Kind = "Deployment"
 
-	return dep, nil
+	return dep
 }
 
 func (r *ReconcilerReconciler) getReconcilerDeployment(

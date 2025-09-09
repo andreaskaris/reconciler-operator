@@ -28,7 +28,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -39,7 +38,6 @@ import (
 	"github.com/andreaskaris/reconciler-operator/test/utils"
 
 	"github.com/andreaskaris/reconciler-operator/api/v1alpha1"
-	testv1alpha1 "github.com/andreaskaris/reconciler-operator/api/v1alpha1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -340,7 +338,7 @@ var _ = Describe("Manager", Ordered, func() {
 
 			scheme := runtime.NewScheme()
 			utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-			utilruntime.Must(testv1alpha1.AddToScheme(scheme))
+			utilruntime.Must(v1alpha1.AddToScheme(scheme))
 			cfg, err := config.GetConfig()
 			Expect(err).NotTo(HaveOccurred())
 
@@ -354,8 +352,8 @@ var _ = Describe("Manager", Ordered, func() {
 			typeNamespacedName := types.NamespacedName{
 				Name: resourceName,
 			}
-			desiredReconciler := &testv1alpha1.Reconciler{
-				ObjectMeta: v1.ObjectMeta{
+			desiredReconciler := &v1alpha1.Reconciler{
+				ObjectMeta: metav1.ObjectMeta{
 					Name: resourceName,
 				},
 			}
