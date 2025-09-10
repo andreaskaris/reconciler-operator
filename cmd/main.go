@@ -24,6 +24,7 @@ import (
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
+	"go.uber.org/zap/zapcore"
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -82,8 +83,20 @@ func main() {
 	flag.StringVar(&metricsCertKey, "metrics-cert-key", "tls.key", "The name of the metrics server key file.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
+
+	// Parse logLevel from env variable.
+	lvl := 0
+	logLevel := os.Getenv("LOG_LEVEL")
+	switch logLevel {
+	case "trace":
+		lvl = -2
+	case "debug":
+		lvl = -1
+	default:
+	}
 	opts := zap.Options{
 		Development: true,
+		Level:       zapcore.Level(lvl),
 	}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()

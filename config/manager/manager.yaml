@@ -60,6 +60,9 @@ spec:
       containers:
       - command:
         - /manager
+        env:
+        - name: LOG_LEVEL
+          value: "info"
         args:
           - --leader-elect
           - --health-probe-bind-address=:8081

@@ -179,16 +179,21 @@ func (r *ReconcilerReconciler) setStatusConditions(ctx context.Context, reconcil
 		return fmt.Errorf("object Recorder is nil")
 	}
 
+	logger := logf.FromContext(ctx)
+
 	switch status {
 	case unknown:
+		logger.V(1).Info("setting condition unknown")
 		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionUnknown, Reason: "Startup", Message: "Unknown state"})
 		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: available, Status: metav1.ConditionUnknown, Reason: "Startup", Message: "Unknown state"})
 	case reconciledProgressing:
+		logger.V(1).Info("setting condition in progress")
 		message := "Reconciliation in progress"
 		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionTrue, Reason: "ReconcileStarted", Message: message})
 		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: available, Status: metav1.ConditionFalse, Reason: "ReconcileStarted", Message: message})
 		r.Recorder.Event(reconciler, "Normal", progressing, message)
 	case reconciledReady:
+		logger.V(1).Info("setting condition available")
 		message := "Reconciliation run completed"
 		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: progressing, Status: metav1.ConditionFalse, Reason: "ReconcileComplete", Message: message})
 		meta.SetStatusCondition(&reconciler.Status.Conditions, metav1.Condition{Type: available, Status: metav1.ConditionTrue, Reason: "ReconcileComplete", Message: message})
