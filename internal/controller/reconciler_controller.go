@@ -31,7 +31,9 @@ import (
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	"github.com/andreaskaris/reconciler-operator/api/v1alpha1"
 )
@@ -164,7 +166,19 @@ func (r *ReconcilerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&v1alpha1.Reconciler{}).
 		Owns(&appsv1.Deployment{}).
 		Named("reconciler").
+		WithEventFilter(testPredicate()).
 		Complete(r)
+}
+
+func testPredicate() predicate.Predicate {
+	logger := logf.FromContext(context.TODO())
+
+	return predicate.Funcs{
+		CreateFunc: func(e event.CreateEvent) bool {
+			logger.Info("inside predicate CreateFunc", e.Object.GetNamespace(), e.Object.GetName())
+			return true
+		},
+	}
 }
 
 // setStatusConditions will fetch and thus update the provided reconciler again after its done.
