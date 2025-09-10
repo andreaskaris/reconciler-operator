@@ -16,7 +16,11 @@ spec:
     singular: reconciler
   scope: Cluster
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.replicas
+      name: Replicas
+      type: integer
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: Reconciler is the Schema for the reconcilers API.

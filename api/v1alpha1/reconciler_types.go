@@ -59,6 +59,7 @@ type ReconcilerStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster,shortName=re
+// +kubebuilder:printcolumn:name="Replicas",type="integer",JSONPath=`.spec.replicas`
 
 // Reconciler is the Schema for the reconcilers API.
 type Reconciler struct {
